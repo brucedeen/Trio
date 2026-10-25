@@ -42,7 +42,7 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
     }
 
     private enum Config {
-        static let filterTime: TimeInterval = 3.5 * 60
+        static let filterTime: TimeInterval = Trio.Config.cgmReadingInterval
         static let minimumGlucose: Int = 39
     }
 
