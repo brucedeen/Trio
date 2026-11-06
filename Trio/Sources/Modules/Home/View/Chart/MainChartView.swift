@@ -303,28 +303,18 @@ extension MainChartView {
 
 extension MainChartView {
     var selectedGlucose: GlucoseStored? {
-        guard let selection = selection else { return nil }
-        let range = selection.addingTimeInterval(-150) ... selection.addingTimeInterval(150)
-        return state.glucoseFromPersistence.first { $0.date.map(range.contains) ?? false }
-    }
-
-    private func findDetermination(in range: ClosedRange<Date>) -> OrefDetermination? {
-        let now = Date.now
-        return state.enactedAndNonEnactedDeterminations.first {
-            $0.deliverAt ?? now >= range.lowerBound && $0.deliverAt ?? now <= range.upperBound
-        }
+        guard let selection else { return nil }
+        return ChartSelectionLookup.glucose(at: selection, in: state.glucoseFromPersistence)
     }
 
     var selectedCOBValue: OrefDetermination? {
-        guard let selection = selection else { return nil }
-        let range = selection.addingTimeInterval(-150) ... selection.addingTimeInterval(150)
-        return findDetermination(in: range)
+        guard let selection else { return nil }
+        return ChartSelectionLookup.determination(at: selection, in: state.enactedAndNonEnactedDeterminations)
     }
 
     var selectedIOBValue: OrefDetermination? {
-        guard let selection = selection else { return nil }
-        let range = selection.addingTimeInterval(-150) ... selection.addingTimeInterval(150)
-        return findDetermination(in: range)
+        guard let selection else { return nil }
+        return ChartSelectionLookup.determination(at: selection, in: state.enactedAndNonEnactedDeterminations)
     }
 }
 
@@ -592,12 +582,13 @@ extension MainChartView {
         }
     }
 
-    /// Snaps a viewport x to the 5-minute glucose cadence and updates the selection, skipping
-    /// no-op writes: against the +/-150 s lookup window the 300 s snap lands on exactly one
-    /// reading, so jitter yields a new value only when crossing to another one.
+    /// Snaps a viewport x to the chart's glucose cadence and updates the selection, skipping
+    /// no-op writes: against the `ChartSelectionLookup.window` lookup window, the
+    /// `scrubSnapInterval` snap lands on exactly one reading, so jitter yields a new value
+    /// only when crossing to another one.
     private func updateSelection(atViewportX x: CGFloat, withPointHaptic: Bool = true) {
         let raw = date(atViewportX: x)
-        let quantum: TimeInterval = 300
+        let quantum = MainChartHelper.Config.scrubSnapInterval
         let snapped = Date(
             timeIntervalSince1970: (raw.timeIntervalSince1970 / quantum).rounded() * quantum
         )
@@ -612,8 +603,7 @@ extension MainChartView {
 
     /// Whether a glucose reading exists within the selection matching window of `date`.
     private func hasGlucoseReading(near date: Date) -> Bool {
-        let range = date.addingTimeInterval(-150) ... date.addingTimeInterval(150)
-        return state.glucoseFromPersistence.contains { $0.date.map(range.contains) ?? false }
+        ChartSelectionLookup.glucose(at: date, in: state.glucoseFromPersistence) != nil
     }
 
     /// While scrubbing, a finger resting in the viewport's edge zones auto-pans the chart

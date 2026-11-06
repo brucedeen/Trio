@@ -79,6 +79,11 @@ enum MainChartHelper {
         /// Without this, every drag briefly triggered inspect on touch-down — and each
         /// selection change re-lays the canvas, stalling the pan as it starts.
         static let inspectHoldDelay: TimeInterval = 0.15
+        /// Scrub-to-inspect snap quantum — the touch position snaps to this grid, matching
+        /// `Trio.Config.cgmReadingTargetCadence` so dragging resolves to the app's actual CGM
+        /// cadence. `ChartSelectionLookup.window` (half of this) finds the one reading nearest
+        /// each snapped grid point.
+        static let scrubSnapInterval: TimeInterval = Trio.Config.cgmReadingTargetCadence
         static let bolusSize: CGFloat = 5
         static let bolusScale: CGFloat = 1.8
         static let carbsSize: CGFloat = 5

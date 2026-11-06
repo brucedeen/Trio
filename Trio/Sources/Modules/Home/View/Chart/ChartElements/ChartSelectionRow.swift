@@ -25,9 +25,9 @@ func selectionMarkColor(
 /// Resolves a scrub timestamp to the records it points at, so the chart's marks and the
 /// Home meal slot's readout always describe the same reading.
 enum ChartSelectionLookup {
-    /// Half-width of the lookup window. Pairs with the 300 s scrub snap in
-    /// `MainChartView.updateSelection`, so a snapped selection lands on exactly one reading.
-    static let window: TimeInterval = 150
+    /// Half-width of the lookup window. Pairs with the scrub snap in
+    /// `MainChartHelper.Config.scrubSnapInterval`, so a snapped selection lands on exactly one reading.
+    static let window: TimeInterval = MainChartHelper.Config.scrubSnapInterval / 2
 
     /// How long the readout survives a scrub that resolves to nothing: long enough to bridge
     /// a missing reading, short enough not to feel stuck once the finger lifts.
@@ -43,7 +43,7 @@ enum ChartSelectionLookup {
 
     /// How far a held determination may sit from the selection before it is dropped instead:
     /// two cadences, so a hole is bridged but a jump elsewhere on the chart is not.
-    static let determinationHold: TimeInterval = 600
+    static let determinationHold: TimeInterval = 2 * MainChartHelper.Config.scrubSnapInterval
 
     static func glucose(at date: Date, in readings: [GlucoseStored]) -> GlucoseStored? {
         let range = date.addingTimeInterval(-window) ... date.addingTimeInterval(window)
