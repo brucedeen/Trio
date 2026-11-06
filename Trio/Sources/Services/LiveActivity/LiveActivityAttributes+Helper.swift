@@ -26,6 +26,20 @@ extension LiveActivityAttributes.SimpleViewStyle {
 }
 
 extension LiveActivityAttributes.ContentState {
+    /// ActivityKit caps a Live Activity's content payload at a few KB; past that, `activity.update(_:)`
+    /// fails with "Payload maximum size exceeded" and the activity stops refreshing entirely. The chart
+    /// is the only part of the payload that scales with how many glucose readings exist in its window,
+    /// so it's capped here, independent of the app's CGM reading cadence.
+    private static let maxChartPoints = 72
+
+    /// Evenly thins `chart` down to `maxChartPoints`, preserving its first element (`bg`,
+    /// the most recent reading) and the overall time span.
+    private static func thinnedForPayload(_ chart: [GlucoseData]) -> [GlucoseData] {
+        guard chart.count > maxChartPoints else { return chart }
+        let stride = Int((Double(chart.count) / Double(maxChartPoints)).rounded(.up))
+        return chart.enumerated().compactMap { $0.offset.isMultiple(of: stride) ? $0.element : nil }
+    }
+
     static func calculateChange(chart: [GlucoseData], units: GlucoseUnits) -> String {
         guard chart.count >= 2 else { return "" }
 
@@ -77,7 +91,8 @@ extension LiveActivityAttributes.ContentState {
         let change = Self.calculateChange(chart: chart, units: units)
 
         let detailedState = LiveActivityAttributes.ContentAdditionalState(
-            chart: chart.map { LiveActivityAttributes.ChartItem(value: Decimal($0.glucose), date: $0.date) },
+            chart: Self.thinnedForPayload(chart)
+                .map { LiveActivityAttributes.ChartItem(value: Decimal($0.glucose), date: $0.date) },
             rotationDegrees: rotationDegrees,
             cob: Decimal(determination?.cob ?? 0),
             iob: iob ?? 0 as Decimal,
