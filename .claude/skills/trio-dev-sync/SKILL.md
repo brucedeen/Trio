@@ -5,8 +5,9 @@ description: Merge the latest nightscout/Trio origin/dev into Bruce's personal b
 
 # Trio dev sync (personal 2-person fork)
 
-This fork is used by Bruce and their sister only. Upstream is `origin` = nightscout/Trio (read-only).
-The work branch and its LibreLoop branch are **local-only** — they exist in no remote. Treat them as precious.
+This fork is used by Bruce and their sister only. Upstream is nightscout/Trio (read-only; remote `origin` in the
+original checkout, `upstream` in fresh clones). The durable copies of both branches live on GitHub at
+**brucedeen/Trio** and **brucedeen/LibreLoop** (remote `fork`) — always finish a sync by pushing there (step 9).
 
 ## The invariants — must survive every merge
 
@@ -62,9 +63,13 @@ for s in DanaKit G7SensorKit LibreLoop LoopKit MedtrumKit; do git -C $s stash pu
 If the watch xcschemes re-dirty instantly and `git diff origin/dev -- <scheme>` is empty, commit them (they equal dev's).
 
 ### 3. LibreLoop carry-forward
+LibreLoop's `.gitmodules` URL is **our fork** (brucedeen/LibreLoop), so a fresh clone's `origin` is the fork, not
+loopandlearn. Always fetch upstream commits through a remote named `upstream`, creating it if absent.
 ```bash
 DEV_LL=$(git ls-tree origin/dev LibreLoop | awk '{print $3}')
-cd LibreLoop && git fetch origin
+cd LibreLoop
+git remote get-url upstream >/dev/null 2>&1 || git remote add upstream https://github.com/loopandlearn/LibreLoop.git
+git fetch upstream
 REVERT=$(git log --format=%H --grep='Revert "Hide the minute-by-minute forwarding toggle"' -1 HEAD)
 git checkout -q -B feature/sub5min-cgm-cadence-next-dev $DEV_LL
 git cherry-pick $REVERT
@@ -118,14 +123,26 @@ State: commits created, ahead/behind counts (`git rev-list --count origin/dev..H
 submodules moved, whether upstream adopted anything (step 1 check), and what churn was left uncommitted. Post-build
 swiftformat/xcstrings churn is expected — leave it, say so.
 
-## Fresh checkout bootstrap (new `Trio_dev-<date>` folder)
-The branch lives only in an older checkout. Pull it across locally:
+### 9. Push the result to the fork (the durable copy)
 ```bash
-OLD=/Users/bruce.deen/Downloads/BuildTrio/Trio_dev-261010-0910/Trio      # whichever has the branch
-git fetch "$OLD" feature/sub5min-cgm-cadence:feature/sub5min-cgm-cadence
-git checkout feature/sub5min-cgm-cadence
-git -C LibreLoop fetch "$OLD/LibreLoop" feature/sub5min-cgm-cadence-next-dev:feature/sub5min-cgm-cadence-next-dev
-git submodule update --init --recursive
+git push fork feature/sub5min-cgm-cadence                 # superproject (remote "fork" = brucedeen/Trio)
+git -C LibreLoop push fork feature/sub5min-cgm-cadence-next-dev   # in a fresh clone the fork remote is "origin"
 ```
-Then run the procedure above. Find which old checkout has it with:
-`for d in /Users/bruce.deen/Downloads/BuildTrio/Trio_*/Trio; do echo "$d $(git -C $d rev-parse --short feature/sub5min-cgm-cadence 2>/dev/null)"; done`
+Verify: `gh api repos/brucedeen/Trio/branches/feature/sub5min-cgm-cadence --jq .commit.sha` equals `git rev-parse HEAD`.
+
+## Remotes
+| Repo | `fork` / fresh-clone `origin` | upstream (read-only) |
+|---|---|---|
+| Trio | `git@github.com:brucedeen/Trio.git` | `origin` = nightscout/Trio (in this checkout) |
+| LibreLoop | `brucedeen/LibreLoop` (also the `.gitmodules` URL) | `upstream` = loopandlearn/LibreLoop |
+
+## Fresh checkout bootstrap (new `Trio_dev-<date>` folder, or sister's Mac)
+Clone from the fork — it carries the branch, the LibreLoop pointer, and this skill:
+```bash
+git clone --branch feature/sub5min-cgm-cadence --recurse-submodules https://github.com/brucedeen/Trio.git Trio
+cd Trio
+git remote add upstream https://github.com/nightscout/Trio.git     # for `git fetch upstream dev`; then read "origin/dev" above as "upstream/dev"
+git -C LibreLoop remote add upstream https://github.com/loopandlearn/LibreLoop.git
+```
+If an older local checkout is ahead of the fork (unpushed work), fetch from it instead:
+`git fetch /Users/bruce.deen/Downloads/BuildTrio/Trio_dev-261010-0910/Trio feature/sub5min-cgm-cadence`.
