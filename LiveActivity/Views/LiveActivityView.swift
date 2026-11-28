@@ -295,11 +295,14 @@ struct LiveActivityCompactTrailingView: View {
     var glucoseColor: Color
 
     var body: some View {
-        HStack(spacing: 0) {
+        // On the narrow island the trailing region is the bottom line of a vertical pill: just the
+        // trend arrow, full size, with the delta dropped so the line stays legible at a glance.
+        Group {
             if isNarrowDynamicIsland {
                 compactTrendArrow(context: context, glucoseColor: glucoseColor)
+            } else {
+                LiveActivityGlucoseDeltaLabelView(context: context, glucoseColor: glucoseColor)
             }
-            LiveActivityGlucoseDeltaLabelView(context: context, glucoseColor: glucoseColor)
         }
         .padding(.trailing, 4)
         .lineLimit(1)

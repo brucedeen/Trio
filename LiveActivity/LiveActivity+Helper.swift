@@ -141,7 +141,7 @@ extension Color {
 }
 
 /// Builds the glucose value with its trend arrow. Pass `includeTrend: false` to render the value
-/// alone — the narrow Dynamic Island moves the arrow next to the delta instead
+/// alone — the narrow Dynamic Island gives the arrow its own line below instead
 /// (see `compactTrendArrow`), so the value gets the leading region to itself.
 func bgAndTrend(
     context: ActivityViewContext<LiveActivityAttributes>,
@@ -231,7 +231,7 @@ public extension EnvironmentValues {
     /// True when the system renders the compact Live Activity with reduced width — iPhone Duo,
     /// iPhone in landscape, or iPhone 18 Pro showing two Live Activities. There the compact leading
     /// and trailing regions stack vertically instead of flanking the camera, so the glucose value
-    /// takes the top line alone and the trend arrow moves down next to the delta.
+    /// takes the top line alone and the trend arrow takes the line below (the delta is dropped).
     var isNarrowDynamicIsland: Bool {
         get { self[LiveActivityNarrowDynamicIsland.self] }
         set { self[LiveActivityNarrowDynamicIsland.self] = newValue }
@@ -246,8 +246,9 @@ public extension EnvironmentValues {
     }
 }
 
-/// The compact trend arrow on its own, styled exactly as `bgAndTrend(size: .compact)` draws it, for
-/// the narrow Dynamic Island where it sits ahead of the delta rather than after the glucose value.
+/// The compact trend arrow on its own line, for the narrow Dynamic Island's trailing region. Shown at
+/// full size: unlike `bgAndTrend`, nothing sits beside it, so there is no need to shrink or tuck it.
+/// Renders nothing when there is no direction; the system hides an empty trailing view.
 @ViewBuilder func compactTrendArrow(
     context: ActivityViewContext<LiveActivityAttributes>,
     glucoseColor: Color
@@ -255,8 +256,6 @@ public extension EnvironmentValues {
     if let direction = context.state.direction {
         let hasStaticColorScheme = context.state.glucoseColorScheme == "staticColor"
         Text(String(direction[direction.startIndex ... direction.startIndex]))
-            .scaleEffect(x: 0.8, y: 0.8, anchor: .leading)
-            .padding(.trailing, -3)
             .foregroundStyle(hasStaticColorScheme ? .primary : glucoseColor)
             .strikethrough(context.isStale, pattern: .solid, color: .red.opacity(0.6))
     }
