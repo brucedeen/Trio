@@ -296,15 +296,17 @@ struct LiveActivityCompactTrailingView: View {
 
     var body: some View {
         // On the narrow island the trailing region is the bottom line of a vertical pill: just the
-        // trend arrow, full size, with the delta dropped so the line stays legible at a glance.
+        // trend arrow, full size and centered, with the delta dropped so the line stays legible at
+        // a glance. The regular island keeps its trailing inset so the delta clears the camera.
         Group {
             if isNarrowDynamicIsland {
                 compactTrendArrow(context: context, glucoseColor: glucoseColor)
+                    .frame(maxWidth: .infinity)
             } else {
                 LiveActivityGlucoseDeltaLabelView(context: context, glucoseColor: glucoseColor)
+                    .padding(.trailing, 4)
             }
         }
-        .padding(.trailing, 4)
         .lineLimit(1)
         .minimumScaleFactor(0.5)
     }
