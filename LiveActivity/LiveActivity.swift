@@ -35,11 +35,13 @@ struct LiveActivity: Widget {
                     context: context,
                     glucoseColor: glucoseColor
                 )
+                .addIsNarrowDynamicIsland()
             } compactTrailing: {
                 LiveActivityCompactTrailingView(
                     context: context,
                     glucoseColor: hasStaticColorScheme ? .primary : glucoseColor
                 )
+                .addIsNarrowDynamicIsland()
             } minimal: {
                 LiveActivityMinimalView(
                     context: context,

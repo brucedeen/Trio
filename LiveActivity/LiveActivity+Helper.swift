@@ -140,10 +140,14 @@ extension Color {
     }
 }
 
+/// Builds the glucose value with its trend arrow. Pass `includeTrend: false` to render the value
+/// alone — the narrow Dynamic Island moves the arrow next to the delta instead
+/// (see `compactTrendArrow`), so the value gets the leading region to itself.
 func bgAndTrend(
     context: ActivityViewContext<LiveActivityAttributes>,
     size: Size,
-    glucoseColor: Color
+    glucoseColor: Color,
+    includeTrend: Bool = true
 ) -> (some View, Int) {
     let hasStaticColorScheme = context.state.glucoseColorScheme == "staticColor"
 
@@ -157,7 +161,7 @@ func bgAndTrend(
     // and everything has to be squeezed together to some degree
     // only display the first arrow character and make it red in case there were more characters
     var directionText: String?
-    if let direction = context.state.direction {
+    if includeTrend, let direction = context.state.direction {
         if size == .compact || size == .minimal {
             directionText = String(direction[direction.startIndex ... direction.startIndex])
         } else {
@@ -218,10 +222,58 @@ public extension EnvironmentValues {
     }
 }
 
+private struct LiveActivityNarrowDynamicIsland: EnvironmentKey {
+    // Bridges `isDynamicIslandLimitedInWidth` (iOS 27+) down to the 17.6 deployment target.
+    static let defaultValue = false
+}
+
+public extension EnvironmentValues {
+    /// True when the system renders the compact Live Activity with reduced width — iPhone Duo,
+    /// iPhone in landscape, or iPhone 18 Pro showing two Live Activities. There the compact leading
+    /// and trailing regions stack vertically instead of flanking the camera, so the glucose value
+    /// takes the top line alone and the trend arrow moves down next to the delta.
+    var isNarrowDynamicIsland: Bool {
+        get { self[LiveActivityNarrowDynamicIsland.self] }
+        set { self[LiveActivityNarrowDynamicIsland.self] = newValue }
+    }
+}
+
+@available(iOS 27, *) struct LiveActivityNarrowDynamicIslandModifier: ViewModifier {
+    @Environment(\.isDynamicIslandLimitedInWidth) var isLimitedInWidth
+
+    func body(content: Content) -> some View {
+        content.environment(\.isNarrowDynamicIsland, isLimitedInWidth)
+    }
+}
+
+/// The compact trend arrow on its own, styled exactly as `bgAndTrend(size: .compact)` draws it, for
+/// the narrow Dynamic Island where it sits ahead of the delta rather than after the glucose value.
+@ViewBuilder func compactTrendArrow(
+    context: ActivityViewContext<LiveActivityAttributes>,
+    glucoseColor: Color
+) -> some View {
+    if let direction = context.state.direction {
+        let hasStaticColorScheme = context.state.glucoseColorScheme == "staticColor"
+        Text(String(direction[direction.startIndex ... direction.startIndex]))
+            .scaleEffect(x: 0.8, y: 0.8, anchor: .leading)
+            .padding(.trailing, -3)
+            .foregroundStyle(hasStaticColorScheme ? .primary : glucoseColor)
+            .strikethrough(context.isStale, pattern: .solid, color: .red.opacity(0.6))
+    }
+}
+
 extension View {
     @ViewBuilder func addIsWatchOS() -> some View {
         if #available(iOS 18, *) {
             modifier(LiveActivityWatchOSModifier())
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder func addIsNarrowDynamicIsland() -> some View {
+        if #available(iOS 27, *) {
+            modifier(LiveActivityNarrowDynamicIslandModifier())
         } else {
             self
         }

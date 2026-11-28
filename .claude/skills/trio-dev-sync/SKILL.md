@@ -22,6 +22,8 @@ Verify each of these after merging (step 7 has the exact grep). If any is missin
 | `Trio/Sources/Modules/Home/View/Chart/MainChartView.swift` | `quantum = MainChartHelper.Config.scrubSnapInterval`; no literal `300` / `150` time windows; uses `ChartSelectionLookup.glucose/determination` |
 | `Trio/Sources/Services/LiveActivity/LiveActivityAttributes+Helper.swift` | `maxChartPoints = 72` + `thinnedForPayload` (keeps ActivityKit payload under its size cap) |
 | `Trio/Sources/Services/UnlockManager/UnlockManager.swift` | `unlock()` body is just `true` (deliberate: no Face ID prompt) |
+| `LiveActivity/LiveActivity+Helper.swift` | `isNarrowDynamicIsland` env key bridging `isDynamicIslandLimitedInWidth` (iOS 27+), `addIsNarrowDynamicIsland()`, `compactTrendArrow(...)`, and `bgAndTrend(... includeTrend:)` — iPhone Duo's vertical island shows `109` on top and `→ +1` below |
+| `LiveActivity/Views/LiveActivityView.swift` + `LiveActivity.swift` | Compact leading passes `includeTrend: !isNarrowDynamicIsland`; compact trailing prepends `compactTrendArrow` when narrow; both compact views carry `.addIsNarrowDynamicIsland()` |
 | LibreLoop submodule | HEAD = dev's LibreLoop pointer **+ one commit**: `Revert "Hide the minute-by-minute forwarding toggle"` (adds `forwardingSection` back to `LibreLoopUI/Views/LibreLoopSettingsView.swift`) |
 
 Upstream LibreLoop (loopandlearn) ships the whole per-minute forwarding mechanism (`experimentalMinuteByMinuteForwarding`,

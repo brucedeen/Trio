@@ -12,9 +12,10 @@ struct LiveActivityBGAndTrendView: View {
     var context: ActivityViewContext<LiveActivityAttributes>
     var size: Size
     var glucoseColor: Color
+    var includeTrend = true
 
     var body: some View {
-        let (view, _) = bgAndTrend(context: context, size: size, glucoseColor: glucoseColor)
+        let (view, _) = bgAndTrend(context: context, size: size, glucoseColor: glucoseColor, includeTrend: includeTrend)
         return view
     }
 }

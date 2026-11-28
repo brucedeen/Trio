@@ -269,24 +269,41 @@ struct LiveActivityExpandedCenterView: View {
 }
 
 struct LiveActivityCompactLeadingView: View {
+    @Environment(\.isNarrowDynamicIsland) var isNarrowDynamicIsland
+
     var context: ActivityViewContext<LiveActivityAttributes>
     var glucoseColor: Color
 
     var body: some View {
-        LiveActivityBGAndTrendView(context: context, size: .compact, glucoseColor: glucoseColor)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
+        // On the narrow island the leading region is the top line of a vertical pill; the trend arrow
+        // moves down to the trailing region so the glucose value has the line to itself.
+        LiveActivityBGAndTrendView(
+            context: context,
+            size: .compact,
+            glucoseColor: glucoseColor,
+            includeTrend: !isNarrowDynamicIsland
+        )
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
     }
 }
 
 struct LiveActivityCompactTrailingView: View {
+    @Environment(\.isNarrowDynamicIsland) var isNarrowDynamicIsland
+
     var context: ActivityViewContext<LiveActivityAttributes>
     var glucoseColor: Color
 
     var body: some View {
-        LiveActivityGlucoseDeltaLabelView(context: context, glucoseColor: glucoseColor).padding(.trailing, 4)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
+        HStack(spacing: 0) {
+            if isNarrowDynamicIsland {
+                compactTrendArrow(context: context, glucoseColor: glucoseColor)
+            }
+            LiveActivityGlucoseDeltaLabelView(context: context, glucoseColor: glucoseColor)
+        }
+        .padding(.trailing, 4)
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
     }
 }
 
