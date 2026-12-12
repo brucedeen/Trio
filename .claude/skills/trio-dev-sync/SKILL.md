@@ -64,22 +64,28 @@ for s in DanaKit G7SensorKit LibreLoop LoopKit MedtrumKit; do git -C $s stash pu
 `LoopAlgorithm/` untracked at the root is an orphaned ex-submodule dir — ignore it.
 If the watch xcschemes re-dirty instantly and `git diff origin/dev -- <scheme>` is empty, commit them (they equal dev's).
 
-### 3. LibreLoop carry-forward
+### 3. LibreLoop carry-forward — MERGE upstream in, never rebase
 LibreLoop's `.gitmodules` URL is **our fork** (brucedeen/LibreLoop), so a fresh clone's `origin` is the fork, not
-loopandlearn. Always fetch upstream commits through a remote named `upstream`, creating it if absent.
+loopandlearn. Fetch upstream through a remote named `upstream` (create if absent), then **merge** dev's pointer into
+our branch. Do NOT `checkout -B <dev pointer> && cherry-pick` — that rebases the branch, forces a force-push, and
+orphans the LibreLoop pins that earlier Trio commits reference (learned 2026-12-12).
 ```bash
 DEV_LL=$(git ls-tree origin/dev LibreLoop | awk '{print $3}')
 cd LibreLoop
 git remote get-url upstream >/dev/null 2>&1 || git remote add upstream https://github.com/loopandlearn/LibreLoop.git
 git fetch upstream
-REVERT=$(git log --format=%H --grep='Revert "Hide the minute-by-minute forwarding toggle"' -1 HEAD)
-git checkout -q -B feature/sub5min-cgm-cadence-next-dev $DEV_LL
-git cherry-pick $REVERT
-git log --oneline -3                                   # expect: revert on top of $DEV_LL
+git checkout -q feature/sub5min-cgm-cadence-next-dev
+git merge --no-edit $DEV_LL                            # fast-forwardable on the fork; old pins stay reachable
+grep -c "forwardingSection" LibreLoopUI/Views/LibreLoopSettingsView.swift   # expect 2 (declaration + list entry)
 cd ..
 ```
-If the cherry-pick conflicts, upstream changed `LibreLoopSettingsView.swift`'s section list — re-add one line
-`forwardingSection` after `debugInfoSection` and continue.
+If the merge conflicts in `LibreLoopSettingsView.swift`, upstream changed the section list — keep upstream's version
+plus the one line `forwardingSection` after `debugInfoSection`, then `git add` and `git commit`.
+
+Pushing LibreLoop: the remote that points at brucedeen must be **SSH** (`git@github.com:brucedeen/LibreLoop.git`).
+`git submodule sync` silently rewrites the tracked remote to the https `.gitmodules` URL, which then fails to push
+from a non-interactive shell ("could not read Username"). Fix with
+`git -C LibreLoop remote set-url fork git@github.com:brucedeen/LibreLoop.git`.
 
 ### 4. Commit the pointer bump FIRST, then merge
 Committing the LibreLoop bump before merging makes our pointer a descendant of dev's, so git fast-forwards the
