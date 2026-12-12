@@ -63,9 +63,15 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     private var subscriptions = Set<AnyCancellable>()
 
     /// Only accessed on `queue`.
-    private var pendingPushSince: Date?
-    /// Longest wait for a running loop.
-    private static let maxLoopWait: TimeInterval = 30
+    private var isPushPending = false
+    /// Triggers that land within this window are bundled into one push.
+    private static let pushCoalescingWindow: TimeInterval = 0.5
+
+    /// The payload last sent, so a watch request can be answered at once while the fresh state is rebuilt.
+    @MainActor private var lastSentPayload: [String: Any]?
+    @MainActor private var lastSentPayloadDate: Date = .distantPast
+    /// A cached payload older than two CGM cadences is not worth answering with.
+    private static let cachedReplyMaxAge: TimeInterval = 2 * Trio.Config.cgmReadingTargetCadence
 
     typealias PumpEvent = PumpEventStored.EventType
 
@@ -112,28 +118,23 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
         registerHandlers()
     }
 
-    /// Bundles triggers that land together.
+    /// Bundles triggers that land together, then pushes right away.
+    ///
+    /// A new reading is not held back for the loop that follows it: the loop's own
+    /// determination triggers another push once it has finished, so the watch sees the
+    /// reading first and the IOB/COB it produced a moment later.
     private func scheduleWatchStatePush() {
         guard let session = session, session.isPaired, session.isWatchAppInstalled else { return }
 
         queue.async { [weak self] in
-            guard let self, self.pendingPushSince == nil else { return }
-            self.pendingPushSince = Date()
-            self.pushAfterLoop(delay: 0.5)
-        }
-    }
-
-    /// Waits for a running loop, capped. Only on `queue`.
-    private func pushAfterLoop(delay: TimeInterval) {
-        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, let since = self.pendingPushSince else { return }
-            if self.apsManager.isLooping.value, Date().timeIntervalSince(since) < Self.maxLoopWait {
-                self.pushAfterLoop(delay: 1)
-                return
-            }
-            self.pendingPushSince = nil
-            Task {
-                await self.pushWatchState()
+            guard let self, !self.isPushPending else { return }
+            self.isPushPending = true
+            self.queue.asyncAfter(deadline: .now() + Self.pushCoalescingWindow) { [weak self] in
+                guard let self else { return }
+                self.isPushPending = false
+                Task {
+                    await self.pushWatchState()
+                }
             }
         }
     }
@@ -350,10 +351,12 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                     return WatchGlucoseObject(
                         date: glucose.date ?? Date(),
                         glucose: glucoseValue,
-                        color: glucoseColor.toHexString()
+                        color: glucoseColor.toHexString(),
+                        mgdl: Int(glucose.glucose)
                     )
                 }
                 .sorted { $0.date < $1.date }
+                watchState.glucoseValues = Self.thinnedForWatch(watchState.glucoseValues)
 
                 // Set axis domain: min and max Y-axis values
                 // Apply unit parsing conditionally, if user uses mmol/L
@@ -577,6 +580,29 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
 
     // MARK: - Send to Watch
 
+    /// The chart's default window at full resolution.
+    static let fullResolutionWindow: TimeInterval = 3 * 60 * 60
+    /// Older readings one per five minutes: a day of 1-minute readings would not fit a message.
+    static let historySpacing: TimeInterval = 5 * 60
+
+    /// `readings` oldest first.
+    static func thinnedForWatch(_ readings: [WatchGlucoseObject], now: Date = Date()) -> [WatchGlucoseObject] {
+        let cutoff = now.addingTimeInterval(-fullResolutionWindow)
+        var kept: [WatchGlucoseObject] = []
+        kept.reserveCapacity(readings.count)
+        var lastKeptDate: Date?
+        for reading in readings {
+            if reading.date >= cutoff {
+                kept.append(reading)
+                continue
+            }
+            if let lastKeptDate, reading.date.timeIntervalSince(lastKeptDate) < historySpacing { continue }
+            kept.append(reading)
+            lastKeptDate = reading.date
+        }
+        return kept
+    }
+
     static func watchStateToDictionary(from state: WatchState) -> [String: Any] {
         var dictionary: [String: Any] = [
             WatchMessageKeys.date: state.date.timeIntervalSince1970,
@@ -590,11 +616,11 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
             WatchMessageKeys.lastLoopDate: state.lastLoopDate?.timeIntervalSince1970 ?? 0,
             WatchMessageKeys.glucoseValues: state.glucoseValues.map { value in
                 [
-                    "glucose": value.glucose,
-                    "date": value.date.timeIntervalSince1970,
-                    "color": value.color
+                    WatchMessageKeys.readingDate: value.date.timeIntervalSince1970,
+                    WatchMessageKeys.readingMgdl: value.mgdl
                 ]
             },
+            WatchMessageKeys.cgmCadence: state.cgmCadence,
             WatchMessageKeys.minYAxisValue: state.minYAxisValue,
             WatchMessageKeys.maxYAxisValue: state.maxYAxisValue,
             WatchMessageKeys.overridePresets: state.overridePresets.map { preset in
@@ -672,6 +698,8 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     /// - Parameter state: Current WatchState containing glucose data to be sent
     @MainActor func sendDataToWatch(_ state: WatchState) async {
         guard let session = session, let payload = buildWatchStatePayload(state) else { return }
+        lastSentPayload = payload
+        lastSentPayloadDate = Date()
         updateApplicationContext(with: payload)
 
         // Reachable means foreground: also send a message.
@@ -798,12 +826,24 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                 return
             }
 
+            // The watch has just woken: answer with what it was last sent, which it may
+            // have missed, and follow with a fresh state once that is built.
+            if let cached = self.lastSentPayload,
+               Date().timeIntervalSince(self.lastSentPayloadDate) < Self.cachedReplyMaxAge
+            {
+                replyHandler([WatchMessageKeys.watchState: cached])
+                await self.pushWatchState()
+                return
+            }
+
             guard let state = await self.setupWatchState(),
                   let payload = self.buildWatchStatePayload(state)
             else {
                 replyHandler([:])
                 return
             }
+            self.lastSentPayload = payload
+            self.lastSentPayloadDate = Date()
             // Context as fresh as the reply.
             self.updateApplicationContext(with: payload)
             replyHandler([WatchMessageKeys.watchState: payload])
@@ -959,6 +999,14 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     func session(_: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         if let logs = userInfo["watchLogs"] as? String {
             WatchLogIngest.legacyRecords(from: logs).forEach(TrioLogger.sink.accept)
+        }
+
+        // Queued while the phone was unreachable: the watch wants the state as soon as the link is back.
+        if userInfo[WatchMessageKeys.requestWatchUpdate] as? String == WatchMessageKeys.watchState {
+            debug(.watch, "Watch requested a state update while the phone was unreachable")
+            Task { @MainActor [weak self] in
+                await self?.pushWatchState()
+            }
         }
 
         if let snoozeMinutes = userInfo[WatchMessageKeys.snoozeDuration] as? Int {

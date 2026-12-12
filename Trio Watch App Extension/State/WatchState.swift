@@ -63,7 +63,7 @@ import WidgetKit
     var confirmBolusFaster: Bool = false
 
     /// Persisted so a relaunched watch app does not show restricted actions before the phone sends fresh state
-    var watchUsageMode: WatchUsageMode =
+    var watchUsageMode =
         WatchUsageMode(rawValue: UserDefaults.standard.string(forKey: WatchMessageKeys.watchUsageMode) ?? "") ?? .companion {
         didSet { UserDefaults.standard.set(watchUsageMode.rawValue, forKey: WatchMessageKeys.watchUsageMode) }
     }
@@ -210,14 +210,27 @@ import WidgetKit
     private var ownReadings: [BloodGlucose] = []
     /// The reading shown is the watch's own, not the phone's: the bubble says so.
     private(set) var newestReadingIsOwn = false
-    /// The watch's own newest reading is shown while it is this fresh: one 5-minute cycle and 30 s of slack. After
+    /// Seconds between the phone's CGM readings, as last sent (5 min until the phone says otherwise). The freshness
+    /// windows and the reading-match tolerance are sized by it.
+    static var cgmCadence: TimeInterval = {
+        let saved = UserDefaults.standard.double(forKey: WatchMessageKeys.cgmCadence)
+        return saved >= 30 ? saved : 5 * 60
+    }() {
+        didSet { UserDefaults.standard.set(cgmCadence, forKey: WatchMessageKeys.cgmCadence) }
+    }
+
+    /// The watch's own newest reading is shown while it is this fresh: one CGM cycle and 30 s of slack. After
     /// that, the phone's readings, if they are newer.
-    static let ownReadingFreshFor: TimeInterval = 5 * 60 + 30
+    static var ownReadingFreshFor: TimeInterval { cgmCadence + 30 }
     /// Falls back to the phone's readings once the watch's own newest is no longer fresh.
     private var ownReadingExpiry: DispatchWorkItem?
 
-    /// The phone's readings keep coming: one 5-minute cycle and 30 s of slack since its newest, as the watch's own.
-    static let phoneReadingsFreshFor: TimeInterval = ownReadingFreshFor
+    /// The phone's readings keep coming: one CGM cycle and 30 s of slack since its newest, as the watch's own.
+    static var phoneReadingsFreshFor: TimeInterval { ownReadingFreshFor }
+
+    /// The phone's copy of a reading carries a timestamp a few seconds apart from the watch's: within half a cycle
+    /// they are the same reading.
+    static var readingMatchTolerance: TimeInterval { cgmCadence / 2 }
 
     /// While true, the watch leaves the alarms to the phone.
     func phoneReadingsAreFresh(at now: Date = Date()) -> Bool {
@@ -487,7 +500,7 @@ import WidgetKit
 
     /// Stale states still bring valid readings. They are the phone's, shown beside the watch's own as any others.
     private func adoptGlucoseValues(fromStale payload: [String: Any]) {
-        guard let readings = Self.glucoseValues(from: payload),
+        guard let readings = Self.glucoseValues(from: payload, range: glucoseRange),
               let newest = readings.last?.date,
               newest > phoneNewestReading ?? .distantPast
         else { return }
@@ -498,20 +511,26 @@ import WidgetKit
         applyOwnOverlay()
     }
 
-    /// The phone's readings, oldest first.
-    private static func glucoseValues(from payload: [String: Any]) -> [(date: Date, glucose: Double, color: Color)]? {
+    /// The phone's readings, oldest first. Sent as mg/dL and converted and colored here by `range`; a phone that
+    /// still sends them in display units with a color is understood too.
+    static func glucoseValues(
+        from payload: [String: Any],
+        range: WatchGlucoseRange
+    ) -> [(date: Date, glucose: Double, color: Color)]? {
         guard let glucoseData = payload[WatchMessageKeys.glucoseValues] as? [[String: Any]] else { return nil }
-        return glucoseData.compactMap { data in
+        return glucoseData.compactMap { data -> (date: Date, glucose: Double, color: Color)? in
+            // NSNumber: the values come off the wire as numbers of no fixed Swift type
+            guard let timestamp = (data[WatchMessageKeys.readingDate] as? NSNumber)?.doubleValue else { return nil }
+            let date = Date(timeIntervalSince1970: timestamp)
+
+            if let mgdl = (data[WatchMessageKeys.readingMgdl] as? NSNumber)?.intValue {
+                return (date, range.display(mgdl), range.color(mgdl))
+            }
+
             guard let glucose = data["glucose"] as? Double,
-                  let timestamp = data["date"] as? TimeInterval,
                   let colorString = data["color"] as? String
             else { return nil }
-
-            return (
-                Date(timeIntervalSince1970: timestamp),
-                glucose,
-                colorString.toColor() // Convert colorString to Color
-            )
+            return (date, glucose, colorString.toColor())
         }
         .sorted { $0.date < $1.date }
     }
@@ -752,7 +771,30 @@ import WidgetKit
             self.lastLoopDate = lastLoopDate > 0 ? Date(timeIntervalSince1970: lastLoopDate) : nil
         }
 
-        if let glucoseValues = Self.glucoseValues(from: message) {
+        if let cadence = message[WatchMessageKeys.cgmCadence] as? TimeInterval, cadence >= 30, cadence != Self.cgmCadence {
+            WatchLogger.shared.debug(.data, "CGM cadence is \(Int(cadence)) s")
+            Self.cgmCadence = cadence
+        }
+
+        // Before the readings: they are converted and colored by the range.
+        if let low = message[WatchMessageKeys.glucoseRangeLow] as? Double,
+           let high = message[WatchMessageKeys.glucoseRangeHigh] as? Double
+        {
+            let range = WatchGlucoseRange(
+                low: Decimal(low),
+                high: Decimal(high),
+                target: (message[WatchMessageKeys.glucoseRangeTarget] as? Double).map { Decimal($0) } ?? glucoseRange.target,
+                colorScheme: message[WatchMessageKeys.glucoseColorScheme] as? String ?? glucoseRange.colorScheme,
+                isMmol: message[WatchMessageKeys.units] as? String == GlucoseUnits.mmolL.rawValue,
+                urgentLowAlarm: (message[WatchMessageKeys.glucoseAlarmUrgentLow] as? Double).map { Decimal($0) } ?? 54,
+                // 0: no such alarm on
+                lowAlarm: (message[WatchMessageKeys.glucoseAlarmLow] as? Double).flatMap { $0 > 0 ? Decimal($0) : nil },
+                highAlarm: (message[WatchMessageKeys.glucoseAlarmHigh] as? Double).flatMap { $0 > 0 ? Decimal($0) : nil }
+            )
+            if range != glucoseRange { glucoseRange = range }
+        }
+
+        if let glucoseValues = Self.glucoseValues(from: message, range: glucoseRange) {
             self.glucoseValues = glucoseValues
             phoneGlucoseValues = glucoseValues
             phoneNewestReading = glucoseValues.last?.date
@@ -890,23 +932,6 @@ import WidgetKit
             useCriticalAlerts = critical
         }
 
-        if let low = message[WatchMessageKeys.glucoseRangeLow] as? Double,
-           let high = message[WatchMessageKeys.glucoseRangeHigh] as? Double
-        {
-            let range = WatchGlucoseRange(
-                low: Decimal(low),
-                high: Decimal(high),
-                target: (message[WatchMessageKeys.glucoseRangeTarget] as? Double).map { Decimal($0) } ?? glucoseRange.target,
-                colorScheme: message[WatchMessageKeys.glucoseColorScheme] as? String ?? glucoseRange.colorScheme,
-                isMmol: message[WatchMessageKeys.units] as? String == GlucoseUnits.mmolL.rawValue,
-                urgentLowAlarm: (message[WatchMessageKeys.glucoseAlarmUrgentLow] as? Double).map { Decimal($0) } ?? 54,
-                // 0: no such alarm on
-                lowAlarm: (message[WatchMessageKeys.glucoseAlarmLow] as? Double).flatMap { $0 > 0 ? Decimal($0) : nil },
-                highAlarm: (message[WatchMessageKeys.glucoseAlarmHigh] as? Double).flatMap { $0 > 0 ? Decimal($0) : nil }
-            )
-            if range != glucoseRange { glucoseRange = range }
-        }
-
         // the export can be absent while the phone starts; only Read on Apple Watch turns the link off
         var sensorDidChange = false
         if let watchReadsSensor = message[WatchMessageKeys.watchReadsSensor] as? Bool, watchReadsSensor != self.watchReadsSensor {
@@ -951,7 +976,7 @@ import WidgetKit
         if !phoneReadingsAreFresh(at: now) {
             let phoneNewest = phoneNewestReading ?? .distantPast
             // the phone's copy of a reading is a few seconds off the watch's
-            new = readings.filter { $0.dateString > phoneNewest.addingTimeInterval(150) }
+            new = readings.filter { $0.dateString > phoneNewest.addingTimeInterval(Self.readingMatchTolerance) }
         }
         Task { await WatchNightscoutUploader.shared.upload(adding: new, now: now) }
     }
@@ -977,10 +1002,10 @@ import WidgetKit
             return
         }
         newestReadingIsOwn = true
-        // the phone's copy of a reading carries a timestamp a few seconds apart from the watch's
         let ownDates = own.map(\.0.dateString)
+        let tolerance = Self.readingMatchTolerance
         let phoneOnly = phoneGlucoseValues.filter { phone in
-            !ownDates.contains { abs($0.timeIntervalSince(phone.date)) < 150 }
+            !ownDates.contains { abs($0.timeIntervalSince(phone.date)) < tolerance }
         }
         glucoseValues = (phoneOnly + own.map { (date: $0.0.dateString, glucose: range.display($0.1), color: range.color($0.1)) })
             .sorted { $0.date < $1.date }

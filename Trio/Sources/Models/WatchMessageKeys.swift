@@ -44,6 +44,11 @@ enum WatchMessageKeys {
     static let lastLoopTime = "lastLoopTime"
     static let lastLoopDate = "lastLoopDate"
     static let glucoseValues = "glucoseValues"
+    /// One reading of `glucoseValues`: seconds since 1970 and mg/dL. The watch converts and colors it itself.
+    static let readingDate = "date"
+    static let readingMgdl = "mgdl"
+    /// Seconds between CGM readings the phone expects; the watch sizes its freshness windows by it.
+    static let cgmCadence = "cgmCadence"
     static let minYAxisValue = "minYAxisValue"
     static let maxYAxisValue = "maxYAxisValue"
     static let overridePresets = "overridePresets"

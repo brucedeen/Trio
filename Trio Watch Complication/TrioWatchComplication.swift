@@ -27,7 +27,8 @@ struct TrioGlucoseEntry: TimelineEntry {
 }
 
 struct TrioGlucoseProvider: TimelineProvider {
-    private static let timelineStep: TimeInterval = 5 * 60
+    /// A minute: the reading's age is shown to the minute and readings may come every minute.
+    private static let timelineStep: TimeInterval = 60
     private static let timelineSpan: TimeInterval = 2 * 60 * 60
 
     func placeholder(in _: Context) -> TrioGlucoseEntry {

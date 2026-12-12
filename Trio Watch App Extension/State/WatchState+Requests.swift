@@ -235,10 +235,10 @@ extension WatchState {
             return false
         }
 
+        let message = [WatchMessageKeys.requestWatchUpdate: WatchMessageKeys.watchState]
+
         if session.isReachable {
             WatchLogger.shared.debug(.data, "Requesting a state update from the phone")
-
-            let message = [WatchMessageKeys.requestWatchUpdate: WatchMessageKeys.watchState]
 
             session.sendMessage(message, replyHandler: { reply in
                 DispatchQueue.main.async {
@@ -254,7 +254,17 @@ extension WatchState {
             })
             return true
         } else {
-            WatchLogger.shared.debug(.connectivity, "Phone unreachable, state update not requested")
+            // Queued for the moment the link is back, so the phone pushes without being asked again. Not "sent":
+            // there is no reply to wait for, so no syncing animation.
+            let alreadyQueued = session.outstandingUserInfoTransfers.contains {
+                $0.userInfo[WatchMessageKeys.requestWatchUpdate] as? String == WatchMessageKeys.watchState
+            }
+            if alreadyQueued {
+                WatchLogger.shared.debug(.connectivity, "Phone unreachable, state update already queued")
+            } else {
+                WatchLogger.shared.debug(.connectivity, "Phone unreachable, state update queued")
+                session.transferUserInfo(message)
+            }
             return false
         }
     }

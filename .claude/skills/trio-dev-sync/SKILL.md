@@ -24,6 +24,14 @@ Verify each of these after merging (step 7 has the exact grep). If any is missin
 | `Trio/Sources/Services/UnlockManager/UnlockManager.swift` | `unlock()` body is just `true` (deliberate: no Face ID prompt) |
 | `LiveActivity/LiveActivity+Helper.swift` | `isNarrowDynamicIsland` env key bridging `isDynamicIslandLimitedInWidth` (iOS 27+), `addIsNarrowDynamicIsland()`, `compactTrendArrow(...)` (full size), and `bgAndTrend(... includeTrend:)` — iPhone Duo's vertical island shows `109` on top and the arrow `→` alone below (no delta) |
 | `LiveActivity/Views/LiveActivityView.swift` + `LiveActivity.swift` | Compact leading passes `includeTrend: !isNarrowDynamicIsland`; compact trailing shows only `compactTrendArrow` when narrow (delta label otherwise); both compact views carry `.addIsNarrowDynamicIsland()` |
+| `Trio/Sources/Models/WatchMessageKeys.swift` | `cgmCadence`, `readingDate` (= "date"), `readingMgdl` (= "mgdl") keys (watch sync work, 2026-12-12) |
+| `Trio/Sources/Services/WatchManager/AppleWatchManager.swift` | `scheduleWatchStatePush` pushes after `pushCoalescingWindow` (0.5 s) with **no** `apsManager.isLooping` wait; `thinnedForWatch` (3 h full-res + 5-min history); points sent as `readingDate`/`readingMgdl` only; `lastSentPayload` answers a watch request instantly; `didReceiveUserInfo` handles `requestWatchUpdate`; payload carries `cgmCadence` |
+| `Trio/Sources/Models/WatchGlucoseObject.swift` + `WatchState.swift` (phone) | `WatchGlucoseObject.mgdl: Int`; `WatchState.cgmCadence = Trio.Config.cgmReadingTargetCadence` |
+| `Trio Watch App Extension/State/WatchState.swift` | `static var cgmCadence` (UserDefaults, default 300); `ownReadingFreshFor = cgmCadence + 30`; `readingMatchTolerance = cgmCadence / 2` (replaces literal 150s); `glucoseValues(from:range:)` decodes `mgdl` via `WatchGlucoseRange.display/color`, legacy `glucose`+`color` still accepted; glucose range parsed **before** the readings |
+| `Trio Watch App Extension/State/WatchState+Requests.swift` | `requestWatchStateUpdate()` falls back to `transferUserInfo([requestWatchUpdate: watchState])` when the phone is unreachable (deduped via `outstandingUserInfoTransfers`) |
+| `Trio Watch App Extension/Views/Main/TrioMainWatchView.swift` | `datedAfter = WatchState.cgmCadence + 60`; `isPhoneStateDated` after `2 * WatchState.cgmCadence + 60` (upstream: literal 6/5/10 min) |
+| `Trio Watch Complication/TrioWatchComplication.swift` | `timelineStep = 60` (upstream `5 * 60`) |
+| Tests | `TrioTests/WatchGlucosePayloadTests.swift`, `Trio Watch App Tests/WatchGlucosePayloadDecodingTests.swift` |
 | LibreLoop submodule | HEAD = dev's LibreLoop pointer **+ one commit**: `Revert "Hide the minute-by-minute forwarding toggle"` (adds `forwardingSection` back to `LibreLoopUI/Views/LibreLoopSettingsView.swift`) |
 
 Upstream LibreLoop (loopandlearn) ships the whole per-minute forwarding mechanism (`experimentalMinuteByMinuteForwarding`,
@@ -123,6 +131,12 @@ grep -c "maxChartPoints" Trio/Sources/Services/LiveActivity/LiveActivityAttribut
 grep -n "^        true" Trio/Sources/Services/UnlockManager/UnlockManager.swift
 git -C LibreLoop log --oneline -2                       # revert on top of dev's pointer
 grep -nE "TimeInterval\(300\)|addingTimeInterval\(-150\)" Trio/Sources/Modules/Home/View/Chart/MainChartView.swift   # expect none
+# watch sync (2026-12-12)
+grep -c "isLooping" Trio/Sources/Services/WatchManager/AppleWatchManager.swift   # expect 0
+grep -n "cgmCadence" Trio/Sources/Models/WatchMessageKeys.swift "Trio Watch App Extension/State/WatchState.swift" "Trio Watch App Extension/Views/Main/TrioMainWatchView.swift"   # hits in all three
+grep -n "readingMgdl\|thinnedForWatch\|lastSentPayload" Trio/Sources/Services/WatchManager/AppleWatchManager.swift   # expect several
+grep -n "timelineStep: TimeInterval = 60" "Trio Watch Complication/TrioWatchComplication.swift"
+grep -nE "\b150\b|> (5|6|10) \* 60" "Trio Watch App Extension/State/WatchState.swift" "Trio Watch App Extension/Views/Main/TrioMainWatchView.swift"   # expect none (literal cadences crept back; the 6-hour `-6 * 60 * 60` retention is fine)
 ```
 After the build, `GetBuildLog` with pattern `DEV_BRANCH_WARNING_DISABLED` should match the `Compile Trio (arm64)` task.
 
