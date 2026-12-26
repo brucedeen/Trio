@@ -32,6 +32,8 @@ Verify each of these after merging (step 7 has the exact grep). If any is missin
 | `Trio Watch App Extension/Views/Main/TrioMainWatchView.swift` | `datedAfter = WatchState.cgmCadence + 60`; `isPhoneStateDated` after `2 * WatchState.cgmCadence + 60` (upstream: literal 6/5/10 min) |
 | `Trio Watch Complication/TrioWatchComplication.swift` | `timelineStep = 60` (upstream `5 * 60`) |
 | Tests | `TrioTests/WatchGlucosePayloadTests.swift`, `Trio Watch App Tests/WatchGlucosePayloadDecodingTests.swift` |
+| `Trio/Sources/Modules/Treatments/View/TreatmentsRootView.swift` | One fork section between the chart `Section` and the carbs `Section`: `if state.displayPresets { Section { MealPresetCardView(state: state) }.listRowBackground(Color.chart) }` (comment starts `// Fork: meal presets as a card`). Upstream edits this body constantly; if the hunk conflicts, keep upstream's body and re-insert these 5 lines (added 2026-12-26) |
+| `Trio/Sources/Modules/Treatments/View/MealPreset/MealPresetCardView.swift` + `MealPresetSearch.swift` | New files (ours only): preset search dropdown, serving counts 1–10, save-from-form row; `MealPresetLedger` delta math. Test: `TrioTests/MealPresetSearchTests.swift` |
 | LibreLoop submodule | HEAD = dev's LibreLoop pointer **+ one commit**: `Revert "Hide the minute-by-minute forwarding toggle"` (adds `forwardingSection` back to `LibreLoopUI/Views/LibreLoopSettingsView.swift`) |
 
 Upstream LibreLoop (loopandlearn) ships the whole per-minute forwarding mechanism (`experimentalMinuteByMinuteForwarding`,
@@ -131,6 +133,9 @@ grep -c "maxChartPoints" Trio/Sources/Services/LiveActivity/LiveActivityAttribut
 grep -n "^        true" Trio/Sources/Services/UnlockManager/UnlockManager.swift
 git -C LibreLoop log --oneline -2                       # revert on top of dev's pointer
 grep -nE "TimeInterval\(300\)|addingTimeInterval\(-150\)" Trio/Sources/Modules/Home/View/Chart/MainChartView.swift   # expect none
+# meal preset card (2026-12-26)
+grep -n "MealPresetCardView(state: state)" Trio/Sources/Modules/Treatments/View/TreatmentsRootView.swift   # expect 1
+ls Trio/Sources/Modules/Treatments/View/MealPreset/MealPresetCardView.swift Trio/Sources/Modules/Treatments/View/MealPreset/MealPresetSearch.swift TrioTests/MealPresetSearchTests.swift
 # watch sync (2026-12-12)
 grep -c "isLooping" Trio/Sources/Services/WatchManager/AppleWatchManager.swift   # expect 0
 grep -n "cgmCadence" Trio/Sources/Models/WatchMessageKeys.swift "Trio Watch App Extension/State/WatchState.swift" "Trio Watch App Extension/Views/Main/TrioMainWatchView.swift"   # hits in all three

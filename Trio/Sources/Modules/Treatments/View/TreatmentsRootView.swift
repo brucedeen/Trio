@@ -512,6 +512,13 @@ extension Treatments {
                                     .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
                             }.listRowBackground(Color.chart)
 
+                            // Fork: meal presets as a card with search (MealPresetCardView.swift); the Presets sheet stays
+                            if state.displayPresets {
+                                Section {
+                                    MealPresetCardView(state: state)
+                                }.listRowBackground(Color.chart)
+                            }
+
                             Section {
                                 carbsTextField()
                                     .id(FocusedField.carbs)
