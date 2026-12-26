@@ -515,7 +515,7 @@ extension Treatments {
                             // Fork: meal presets as a card with search (MealPresetCardView.swift); the Presets sheet stays
                             if state.displayPresets {
                                 Section {
-                                    MealPresetCardView(state: state)
+                                    MealPresetCardView(state: state, scrollProxy: proxy)
                                 }.listRowBackground(Color.chart)
                             }
 

@@ -10,6 +10,8 @@ import SwiftUI
 /// module upstream, and this card touches it with one section only.
 struct MealPresetCardView: View {
     @Bindable var state: Treatments.StateModel
+    /// The form's list: when the search takes focus the card scrolls to the top, so the dropdown is above the keyboard.
+    var scrollProxy: ScrollViewProxy?
 
     @Environment(\.managedObjectContext) private var moc
     @FetchRequest(
@@ -26,6 +28,7 @@ struct MealPresetCardView: View {
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
     /// The dropdown shows this many rows and scrolls for the rest.
     private static let visibleRows = 5
+    private static let scrollAnchorID = "mealPresetCard"
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -67,6 +70,16 @@ struct MealPresetCardView: View {
         }
         .animation(.easeInOut(duration: 0.15), value: isSearching)
         .animation(.easeInOut(duration: 0.15), value: ledger.items.map(\.id))
+        .id(Self.scrollAnchorID)
+        .onChange(of: isSearching) { _, focused in
+            guard focused, let scrollProxy else { return }
+            // after the keyboard has begun to come up, so the list has its new bottom inset
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    scrollProxy.scrollTo(Self.scrollAnchorID, anchor: .top)
+                }
+            }
+        }
     }
 
     // MARK: - Search
