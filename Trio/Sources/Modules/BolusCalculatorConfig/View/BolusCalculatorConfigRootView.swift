@@ -40,6 +40,8 @@ extension BolusCalculatorConfig {
                     }
                 )
 
+                MealLogShortcutSettingSection() // Fork: hand saved meals to a Shortcuts shortcut (0xCal)
+
                 SettingInputSection(
                     decimalValue: $state.overrideFactor,
                     booleanValue: $booleanPlaceholder,

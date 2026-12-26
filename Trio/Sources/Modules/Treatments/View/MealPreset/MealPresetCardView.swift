@@ -71,6 +71,8 @@ struct MealPresetCardView: View {
         .animation(.easeInOut(duration: 0.15), value: isSearching)
         .animation(.easeInOut(duration: 0.15), value: ledger.items.map(\.id))
         .id(Self.scrollAnchorID)
+        .onAppear { publishPresetsForMealLog() }
+        .onChange(of: ledger) { publishPresetsForMealLog() }
         .onChange(of: isSearching) { _, focused in
             guard focused, let scrollProxy else { return }
             // after the keyboard has begun to come up, so the list has its new bottom inset
@@ -310,6 +312,11 @@ struct MealPresetCardView: View {
     }
 
     // MARK: - Helpers
+
+    /// The names and counts go into the text handed to the meal log shortcut, if one is set.
+    private func publishPresetsForMealLog() {
+        MealLogShortcut.presetItems = ledger.items.map { MealLogShortcut.Item(name: $0.name, count: $0.count) }
+    }
 
     private func ledgerID(of preset: MealPresetStored) -> String {
         preset.objectID.uriRepresentation().absoluteString

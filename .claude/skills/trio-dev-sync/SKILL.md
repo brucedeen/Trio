@@ -34,6 +34,7 @@ Verify each of these after merging (step 7 has the exact grep). If any is missin
 | Tests | `TrioTests/WatchGlucosePayloadTests.swift`, `Trio Watch App Tests/WatchGlucosePayloadDecodingTests.swift` |
 | `Trio/Sources/Modules/Treatments/View/TreatmentsRootView.swift` | One fork section between the chart `Section` and the carbs `Section`: `if state.displayPresets { Section { MealPresetCardView(state: state, scrollProxy: proxy) }.listRowBackground(Color.chart) }` (`proxy` is the body's `ScrollViewReader` proxy) (comment starts `// Fork: meal presets as a card`). Upstream edits this body constantly; if the hunk conflicts, keep upstream's body and re-insert these 5 lines (added 2026-12-26) |
 | `Trio/Sources/Modules/Treatments/View/MealPreset/MealPresetCardView.swift` + `MealPresetSearch.swift` | New files (ours only): preset search dropdown, serving counts 1–10, save-from-form row; `MealPresetLedger` delta math. Test: `TrioTests/MealPresetSearchTests.swift` |
+| Meal log shortcut (2026-12-26) | New files `Trio/Sources/Modules/Treatments/View/MealPreset/MealLogShortcut.swift` + `MealLogShortcutSettingSection.swift`, test `TrioTests/MealLogShortcutTests.swift`. Touch points, each one line with a `// Fork:` comment: `TreatmentsStateModel.swift` — `MealLogShortcut.recordSavedMeal(...)` right after `carbsStorage.storeCarbs(...)` in `saveMeal`, and `MealLogShortcut.sendPendingMeal()` at the top of `cleanupTreatmentState()`; `BolusCalculatorConfigRootView.swift` — `MealLogShortcutSettingSection()` after the Display Meal Presets section. The card publishes `MealLogShortcut.presetItems` |
 | LibreLoop submodule | HEAD = dev's LibreLoop pointer **+ one commit**: `Revert "Hide the minute-by-minute forwarding toggle"` (adds `forwardingSection` back to `LibreLoopUI/Views/LibreLoopSettingsView.swift`) |
 
 Upstream LibreLoop (loopandlearn) ships the whole per-minute forwarding mechanism (`experimentalMinuteByMinuteForwarding`,
@@ -134,6 +135,7 @@ grep -n "^        true" Trio/Sources/Services/UnlockManager/UnlockManager.swift
 git -C LibreLoop log --oneline -2                       # revert on top of dev's pointer
 grep -nE "TimeInterval\(300\)|addingTimeInterval\(-150\)" Trio/Sources/Modules/Home/View/Chart/MainChartView.swift   # expect none
 # meal preset card (2026-12-26)
+grep -c "MealLogShortcut\." Trio/Sources/Modules/Treatments/TreatmentsStateModel.swift Trio/Sources/Modules/BolusCalculatorConfig/View/BolusCalculatorConfigRootView.swift   # expect 2 and 1
 grep -n "MealPresetCardView(state: state, scrollProxy: proxy)" Trio/Sources/Modules/Treatments/View/TreatmentsRootView.swift   # expect 1
 ls Trio/Sources/Modules/Treatments/View/MealPreset/MealPresetCardView.swift Trio/Sources/Modules/Treatments/View/MealPreset/MealPresetSearch.swift TrioTests/MealPresetSearchTests.swift
 # watch sync (2026-12-12)

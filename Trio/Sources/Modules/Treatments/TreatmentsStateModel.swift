@@ -234,6 +234,7 @@ extension Treatments {
         func cleanupTreatmentState() {
             guard !hasCleanedUp else { return }
             hasCleanedUp = true
+            Task { @MainActor in MealLogShortcut.sendPendingMeal() } // Fork: the sheet is gone, hand the meal to the shortcut
 
             unsubscribe()
             lifetime = Lifetime()
@@ -775,6 +776,8 @@ extension Treatments {
                 )]
                 try await carbsStorage.storeCarbs(carbsToStore, areFetchedFromRemote: false)
                 info(.treatments, "Meal saved: carbs \(carbs) g, fat \(fat) g, protein \(protein) g")
+                await MealLogShortcut
+                    .recordSavedMeal(carbs: carbs, fat: fat, protein: protein, note: note) // Fork: meal log shortcut
 
                 // only perform determine basal sync if the user doesn't use the pump bolus, otherwise the enact bolus func in the APSManger does a sync
                 if amount <= 0 {
