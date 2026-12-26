@@ -79,6 +79,21 @@ import Testing
         #expect(ledger.remove(id: "toast") == nil)
     }
 
+    @Test("A preset saved from the form is listed without adding to the form") func adopt() {
+        var ledger = MealPresetLedger()
+        let typed = MealPresetLedger.Nutrients(carbs: 30, fat: 5)
+        ledger.adopt(id: "new", name: "New dish", serving: typed)
+        #expect(ledger.count(of: "new") == 1)
+        #expect(ledger.total == typed)
+        ledger.adopt(id: "new", name: "New dish", serving: typed)
+        #expect(ledger.count(of: "new") == 1)
+        // the servings on the list come off what was typed by hand
+        let form = MealPresetLedger.Nutrients(carbs: 50, fat: 5)
+        #expect((form - ledger.total).clampedToZero == MealPresetLedger.Nutrients(carbs: 20))
+        #expect((MealPresetLedger.Nutrients(carbs: 10) - ledger.total).clampedToZero.isEmpty)
+        #expect(ledger.remove(id: "new") == -typed)
+    }
+
     @Test("Deltas across several presets add up to the total") func total() {
         var ledger = MealPresetLedger()
         var form = MealPresetLedger.Nutrients(carbs: 10) // typed by hand first

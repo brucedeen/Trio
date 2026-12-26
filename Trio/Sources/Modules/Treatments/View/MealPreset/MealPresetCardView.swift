@@ -45,13 +45,17 @@ struct MealPresetCardView: View {
         )
     }
 
-    /// A new name and something in the form to save under it.
+    /// What was typed by hand: the form less the servings on the list. That is what a new preset stores.
+    private var handTypedNutrients: MealPresetLedger.Nutrients {
+        (formNutrients - ledger.total).clampedToZero
+    }
+
+    /// A new name and something typed by hand to save under it.
     private var canSaveQueryAsPreset: Bool {
         guard !trimmedQuery.isEmpty else { return false }
         let foldedQuery = MealPresetSearch.fold(trimmedQuery)
         guard !presets.contains(where: { MealPresetSearch.fold($0.dish ?? "") == foldedQuery }) else { return false }
-        let form = formNutrients
-        return form.carbs > 0 || form.fat > 0 || form.protein > 0
+        return !handTypedNutrients.isEmpty
     }
 
     var body: some View {
@@ -167,7 +171,7 @@ struct MealPresetCardView: View {
             )
         }
         return String(
-            localized: "No preset matches. Enter the carbs to save “\(trimmedQuery)” as a new preset.",
+            localized: "No preset matches. Type the carbs to save “\(trimmedQuery)” as a new preset.",
             comment: "Meal preset search on the Treatments form, when nothing matches and the form is empty"
         )
     }
@@ -206,7 +210,7 @@ struct MealPresetCardView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Save “\(trimmedQuery)” as a preset")
                         .lineLimit(1)
-                    Text(summary(formNutrients))
+                    Text(summary(handTypedNutrients))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -285,14 +289,15 @@ struct MealPresetCardView: View {
         }
     }
 
+    /// Saves what was typed by hand as a preset and lists it at one serving; the form already holds it.
     private func saveQueryAsPreset() {
         let name = trimmedQuery
-        let form = formNutrients
+        let serving = handTypedNutrients
         let preset = MealPresetStored(context: moc)
         preset.dish = name
-        preset.carbs = form.carbs as NSDecimalNumber
-        preset.fat = form.fat as NSDecimalNumber
-        preset.protein = form.protein as NSDecimalNumber
+        preset.carbs = serving.carbs as NSDecimalNumber
+        preset.fat = serving.fat as NSDecimalNumber
+        preset.protein = serving.protein as NSDecimalNumber
 
         do {
             try moc.save()
@@ -302,6 +307,7 @@ struct MealPresetCardView: View {
             return
         }
 
+        ledger.adopt(id: ledgerID(of: preset), name: name, serving: serving)
         query = ""
         isSearching = false
         savedName = name

@@ -54,6 +54,17 @@ struct MealPresetLedger: Equatable {
         static func + (lhs: Nutrients, rhs: Nutrients) -> Nutrients {
             Nutrients(carbs: lhs.carbs + rhs.carbs, fat: lhs.fat + rhs.fat, protein: lhs.protein + rhs.protein)
         }
+
+        static func - (lhs: Nutrients, rhs: Nutrients) -> Nutrients {
+            lhs + -rhs
+        }
+
+        /// Nothing below zero: a form edited by hand can hold less than the servings on the list.
+        var clampedToZero: Nutrients {
+            Nutrients(carbs: max(0, carbs), fat: max(0, fat), protein: max(0, protein))
+        }
+
+        var isEmpty: Bool { carbs <= 0 && fat <= 0 && protein <= 0 }
     }
 
     struct Item: Identifiable, Equatable {
@@ -84,6 +95,13 @@ struct MealPresetLedger: Equatable {
         }
         items.append(Item(id: id, name: name, serving: serving, count: 1))
         return serving
+    }
+
+    /// Lists a preset at one serving whose amounts are already in the form, as after saving the form as a
+    /// preset: nothing to add. A preset already on the list is left as it is.
+    mutating func adopt(id: String, name: String, serving: Nutrients) {
+        guard !items.contains(where: { $0.id == id }) else { return }
+        items.append(Item(id: id, name: name, serving: serving, count: 1))
     }
 
     /// Nil at `maxServings`.
