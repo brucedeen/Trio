@@ -135,7 +135,7 @@ grep -n "^        true" Trio/Sources/Services/UnlockManager/UnlockManager.swift
 git -C LibreLoop log --oneline -2                       # revert on top of dev's pointer
 grep -nE "TimeInterval\(300\)|addingTimeInterval\(-150\)" Trio/Sources/Modules/Home/View/Chart/MainChartView.swift   # expect none
 # meal preset card (2026-12-26)
-grep -c "MealLogShortcut\." Trio/Sources/Modules/Treatments/TreatmentsStateModel.swift Trio/Sources/Modules/BolusCalculatorConfig/View/BolusCalculatorConfigRootView.swift   # expect 2 and 1
+grep -c "MealLogShortcut" Trio/Sources/Modules/Treatments/TreatmentsStateModel.swift Trio/Sources/Modules/BolusCalculatorConfig/View/BolusCalculatorConfigRootView.swift   # expect 2 and 1 (the second call is wrapped onto the next line, so no trailing dot)
 grep -n "MealPresetCardView(state: state, scrollProxy: proxy)" Trio/Sources/Modules/Treatments/View/TreatmentsRootView.swift   # expect 1
 ls Trio/Sources/Modules/Treatments/View/MealPreset/MealPresetCardView.swift Trio/Sources/Modules/Treatments/View/MealPreset/MealPresetSearch.swift TrioTests/MealPresetSearchTests.swift
 # watch sync (2026-12-12)
