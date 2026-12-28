@@ -10,7 +10,7 @@ struct MealLogShortcutSettingSection: View {
         Section(
             header: Text("Meal Log Shortcut"),
             footer: Text(
-                "After a meal is saved, Trio runs this shortcut with the meal as text, for example “Pizza slice ×2: 65 g carbs, 10 g fat”. Make a shortcut with that name whose action is your food tracker's Log Meal, taking the shortcut input. Leave empty to turn this off."
+                "After a meal is saved, Trio runs this shortcut with the meal as text, for example “Pizza slice ×2: 65 g carbs, 10 g fat”. Make a shortcut with that name whose action is your food tracker's Log Meal, and set its meal field to Shortcut Input (otherwise it asks for the meal). Leave empty to turn this off."
             )
         ) {
             HStack {
