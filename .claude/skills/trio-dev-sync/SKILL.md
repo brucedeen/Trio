@@ -86,7 +86,7 @@ cd LibreLoop
 git remote get-url upstream >/dev/null 2>&1 || git remote add upstream https://github.com/loopandlearn/LibreLoop.git
 git fetch upstream
 git checkout -q feature/sub5min-cgm-cadence-next-dev
-git merge --no-edit $DEV_LL                            # fast-forwardable on the fork; old pins stay reachable
+git merge --no-edit $DEV_LL                            # upstream's branch is now `trio` (was trio-next-dev)                            # fast-forwardable on the fork; old pins stay reachable
 grep -c "forwardingSection" LibreLoopUI/Views/LibreLoopSettingsView.swift   # expect 2 (declaration + list entry)
 cd ..
 ```
@@ -108,6 +108,16 @@ if git merge --no-edit origin/dev > /tmp/merge.log 2>&1; then echo OK; else grep
 ```
 **Never pipe `git merge` through `tail`/`head`** — it masks the exit code and a later `git commit` will create a
 mislabeled non-merge commit (this happened once; `git reset --soft HEAD~1` undoes it).
+
+**`.gitmodules` conflict** (first seen 2027-01-01, when upstream renamed every submodule branch to `trio` and moved
+SyaiKit to ETolboom/SyaiKit): take dev's file, then put our LibreLoop URL back — the only line we own:
+```bash
+git show origin/dev:.gitmodules > .gitmodules   # then set [submodule "LibreLoop"] url = https://github.com/brucedeen/LibreLoop.git
+git add .gitmodules LibreLoop && git commit --no-edit
+```
+The superproject may also report `CONFLICT (submodule): LibreLoop` with "Could not read <sha>" even though our
+LibreLoop already contains dev's pointer; `git add LibreLoop` with the worktree on our merged commit resolves it.
+If a submodule's URL changed, `git submodule sync -- <name>` before `update --init`.
 
 ### 5. Submodules dev bumped
 ```bash
@@ -146,6 +156,21 @@ grep -n "timelineStep: TimeInterval = 60" "Trio Watch Complication/TrioWatchComp
 grep -nE "\b150\b|> (5|6|10) \* 60" "Trio Watch App Extension/State/WatchState.swift" "Trio Watch App Extension/Views/Main/TrioMainWatchView.swift"   # expect none (literal cadences crept back; the 6-hour `-6 * 60 * 60` retention is fine)
 ```
 After the build, `GetBuildLog` with pattern `DEV_BRANCH_WARNING_DISABLED` should match the `Compile Trio (arm64)` task.
+
+**Stale Xcode after a submodule bump that moved or added files** (2027-01-01: TidepoolService added a file, MedtrumKit
+moved `MedtrumPumpManager.swift` into a subfolder): `BuildProject` fails with "has no member" or "Build input file
+cannot be found: .../MedtrumKit/PumpManager/MedtrumPumpManager.swift". Xcode's in-memory model of the nested projects'
+synchronized groups is stale — `XcodeLS` on the folder still shows the old layout. Touching the pbxproj fixes a plain
+file addition but not a move; clearing `DerivedData/Trio-*/Build/Intermediates.noindex/XCBuildData` does not help
+either. Bruce has to close and reopen the workspace. Meanwhile verify the merge with a clean command-line build in a
+fresh DerivedData folder (about 8 minutes; the shared DerivedData gives bogus "failed with exit code 0" errors when
+Xcode builds at the same time):
+```bash
+xcodebuild build -workspace Trio.xcworkspace -scheme Trio -destination "platform=iOS Simulator,id=00371594-7419-46AD-B665-57BA61CB2F8E" \
+  -derivedDataPath /tmp/trio-dd-clean ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > /tmp/trio-clean-build.log 2>&1
+grep -E "BUILD SUCCEEDED|BUILD FAILED" /tmp/trio-clean-build.log
+```
+Always `-workspace`; the bare `.xcodeproj` lacks the packages the submodules declare (ASN1, BigInt) and fails to resolve.
 
 ### 8. Report
 State: commits created, ahead/behind counts (`git rev-list --count origin/dev..HEAD` / `HEAD..origin/dev`), which
