@@ -1,6 +1,6 @@
 ---
 name: trio-dev-sync
-description: Merge the latest nightscout/Trio origin/dev into Bruce's personal branch feature/sub5min-cgm-cadence without losing the Libre ~1-minute CGM cadence changes, the LibreLoop forwarding-toggle revert, or the UnlockManager bypass. Use when asked to "update from dev", "sync with upstream", "pull latest Trio", "merge dev", or "check if upstream adopted the 1-minute changes".
+description: Merge the latest nightscout/Trio origin/dev into Bruce's personal branch feature/sub5min-cgm-cadence without losing the Libre ~1-minute CGM cadence changes, the LibreLoop forwarding-toggle revert, the UnlockManager bypass, or the other fork features. Runs end to end, resolves the known merge and build issues itself from the Known-issues table, and always ends with a "What you're getting" report of the upstream changes in user terms. Use when asked to "update from dev", "update from the (head) sources", "sync with upstream", "pull latest Trio", "merge dev", or "check if upstream adopted the 1-minute changes".
 ---
 
 # Trio dev sync (personal 2-person fork)
@@ -8,6 +8,17 @@ description: Merge the latest nightscout/Trio origin/dev into Bruce's personal b
 This fork is used by Bruce and their sister only. Upstream is nightscout/Trio (read-only; remote `origin` in the
 original checkout, `upstream` in fresh clones). The durable copies of both branches live on GitHub at
 **brucedeen/Trio** and **brucedeen/LibreLoop** (remote `fork`) — always finish a sync by pushing there (step 9).
+
+## How to run this
+
+- Run all nine steps without pausing for confirmation. Everything up to the push is reversible (stash, merge, commits
+  on our own branch), and the push to `fork` is the agreed end state of every sync.
+- When something breaks, look it up in **Known issues → fix** at the bottom first. Apply the fix and keep going.
+  Stop and ask only if a fork invariant cannot be preserved without a design decision, or if the only way forward is a
+  force-push or discarding work.
+- Step 1 writes the report inputs to `/tmp/trio-sync/`. Always end with the step 8 report, even if the sync stopped
+  early — Bruce reads only the final message, and the conversation may not survive an Xcode restart.
+- A new failure that is not in the table gets a row added to the table in the same commit as the sync.
 
 ## The invariants — must survive every merge
 
@@ -54,6 +65,18 @@ git ls-tree origin/dev LibreLoop              # dev's new LibreLoop pointer
 git merge-tree --write-tree --name-only HEAD origin/dev   # conflict preview, no tree changes
 ```
 Expected: the only conflict is `LibreLoop` (both sides moved it). Anything else → read that diff before proceeding.
+
+**Collect the changelog inputs for the final report** (do this before merging; afterwards the range is gone):
+```bash
+mkdir -p /tmp/trio-sync; BASE=$(git merge-base HEAD origin/dev); echo $BASE > /tmp/trio-sync/base
+git log --first-parent --merges --format='%s|%b' $BASE..origin/dev \
+  | sed -E 's/^Merge pull request (#[0-9]+) from [^|]*\|/\1 /' > /tmp/trio-sync/prs.txt            # "#1944 Fix Delayed Critical Alarms…"
+git log --first-parent --no-merges --format='%s' $BASE..origin/dev | grep -v APP_DEV_VERSION >> /tmp/trio-sync/prs.txt   # direct commits, if any
+git diff --raw $BASE origin/dev | awk '$1 ~ /^:160000/ {print $NF, substr($3,1,7), "->", substr($4,1,7)}' > /tmp/trio-sync/submodules.txt
+{ git grep -h "^APP_DEV_VERSION" HEAD; git grep -h "^APP_DEV_VERSION" origin/dev; } > /tmp/trio-sync/version.txt   # old line, new line
+```
+For any PR whose title does not say what the user will notice, read it: `gh pr view <n> --repo nightscout/Trio --json title,body --jq '.title + "\n" + .body' | head -60`
+(gh is logged in as brucedeen).
 
 **"Did upstream adopt it?" check** (Bruce asks this): `git show origin/dev:Trio/Sources/APS/Storage/GlucoseStorage.swift | grep filterTime`.
 If it still says `3.5 * 60`, no. Also grep dev's *added* lines for new hardcoded cadence assumptions in UI code:
@@ -123,6 +146,8 @@ If a submodule's URL changed, `git submodule sync -- <name>` before `update --in
 ```bash
 git status --short | grep '^ M' | awk '{print $2}'      # submodules now pointing elsewhere
 git submodule update --init <those>                    # fetch inside one only if "fatal: not our ref"
+# per-submodule changelog for the report (old -> new from /tmp/trio-sync/submodules.txt)
+while read -r s old new; do git -C "$s" log --oneline "$old..$new" > "/tmp/trio-sync/sub-$s.txt" 2>/dev/null; done < /tmp/trio-sync/submodules.txt
 ```
 
 ### 6. Build config check (the "Hey Trioneer, watch out!" alert)
@@ -172,10 +197,25 @@ grep -E "BUILD SUCCEEDED|BUILD FAILED" /tmp/trio-clean-build.log
 ```
 Always `-workspace`; the bare `.xcodeproj` lacks the packages the submodules declare (ASN1, BigInt) and fails to resolve.
 
-### 8. Report
-State: commits created, ahead/behind counts (`git rev-list --count origin/dev..HEAD` / `HEAD..origin/dev`), which
-submodules moved, whether upstream adopted anything (step 1 check), and what churn was left uncommitted. Post-build
-swiftformat/xcstrings churn is expected — leave it, say so.
+### 8. Report — "What you're getting"
+This is the deliverable. Write it as the final message, in this order, in plain language. Bruce uses the app on a
+phone and a watch first and reads git second, so lead with what changes for them, not with commit hashes.
+
+1. **Headline.** Done or not, pushed or not, and anything Bruce must do by hand (quit and reopen Xcode, delete a
+   module cache, re-check a setting, reinstall on the phone/watch).
+2. **What you're getting from upstream.** One bullet per line of `/tmp/trio-sync/prs.txt`, grouped:
+   - *You will notice* — behaviour or UI: alarms, bolus calculator, treatments, watch, Live Activity, settings, defaults.
+     Say what changes on screen or in dosing, and flag anything that changes a default or needs a setting re-checked.
+   - *Your devices* — Libre / LibreLoop, pump drivers, LoopKit, and the per-submodule moves from `sub-*.txt`
+     (summarise each submodule in one line; "version bump only" is fine).
+   - *Under the hood* — Core Data migrations, CI, tests, refactors: one or two lines total.
+3. **Did upstream adopt the 1-minute work?** Yes/no with the `filterTime` evidence from step 1, and whether LibreLoop
+   upstream changed the forwarding mechanism or the toggle.
+4. **Fork features.** "All invariants verified" or which one needed a re-insert and what was done.
+5. **Issues hit and how they were resolved.** One line each; name the Known-issues row, or say it is new and was added.
+6. **State.** Short table: commits created (sha, what); ahead/behind (`git rev-list --count origin/dev..HEAD` /
+   `HEAD..origin/dev`); dev version old → new from `version.txt`; submodules moved; fork push verified (sha match);
+   churn left uncommitted. Post-build swiftformat/xcstrings churn is expected — leave it, say so.
 
 ### 9. Push the result to the fork (the durable copy)
 ```bash
@@ -200,3 +240,24 @@ git -C LibreLoop remote add upstream https://github.com/loopandlearn/LibreLoop.g
 ```
 If an older local checkout is ahead of the fork (unpushed work), fetch from it instead:
 `git fetch /Users/bruce.deen/Downloads/BuildTrio/Trio_dev-261010-0910/Trio feature/sub5min-cgm-cadence`.
+
+## Known issues → fix (check here before asking)
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `git merge-tree` preview shows a conflict other than `LibreLoop` | upstream edited next to a fork touch point | read the diff; after merging keep upstream's hunk and re-insert our lines from the invariants table (TreatmentsRootView 5 lines, TreatmentsStateModel 2 lines, BolusCalculatorConfigRootView 1 line, LibreLoopSettingsView 1 line) |
+| `CONFLICT` in `.gitmodules` | upstream renamed submodule branches or moved a submodule's GitHub home | step 4 recipe: take dev's file, restore our LibreLoop URL, `git add`, `git commit --no-edit` |
+| `CONFLICT (submodule): LibreLoop` / "Could not read <sha>" | superproject cannot see dev's pointer inside our LibreLoop merge commit | `git add LibreLoop` with the worktree on our merged commit |
+| `fatal: not our ref` on `git submodule update` | pointer not fetched yet, or the submodule URL changed | `git submodule sync -- <sub>` if the URL changed, then `git -C <sub> fetch origin`, then update again |
+| LibreLoop push: "could not read Username" | `git submodule sync` rewrote `fork` to the https URL | `git -C LibreLoop remote set-url fork git@github.com:brucedeen/LibreLoop.git` |
+| push rejected as non-fast-forward | the branch was rebased or cherry-picked instead of merged | do not force-push; `git reset --hard fork/<branch>` and redo step 3 as a merge |
+| a `git commit` after the merge made a plain commit, not a merge | `git merge` output was piped and its failure missed | `git reset --soft HEAD~1`, fix conflicts, `git commit --no-edit` |
+| `BuildProject`: "Build input file cannot be found" or "has no member" for a submodule file | Xcode's in-memory project model is stale after a submodule moved or added files | verify with the clean command-line build in step 7; tell Bruce to quit Xcode (Cmd+Q) and reopen the workspace |
+| `BuildProject`: "operation in progress" or "failed with exit code 0" | Xcode build service stuck, or two builds sharing DerivedData | same Cmd+Q and reopen; command-line builds use `-derivedDataPath /tmp/trio-dd-clean` |
+| missing `.pcm` / "Cannot load underlying module" | stale explicit-module cache after an SDK or Xcode update | quit Xcode, `rm -rf ~/Library/Developer/Xcode/DerivedData/SDKExplicitPrecompiledModules`, rebuild |
+| `xcodebuild` cannot resolve ASN1 / BigInt | built the bare `.xcodeproj` | always `-workspace Trio.xcworkspace` |
+| "Hey Trioneer, watch out!" alert on launch | `DEV_BRANCH_WARNING_DISABLED` missing from the override | step 6 |
+| `buildForTesting` fails on MinimedKit signing | submodule test targets carry upstream's team | `xcodebuild test -scheme "Trio Tests"` on a simulator with `CODE_SIGNING_ALLOWED=NO` |
+| dirty `*.xcstrings`, watch `.xcscheme`, swiftformat re-wraps after a build | Xcode and build-phase churn | stash it or leave it; never commit it, never `git checkout --` it |
+| `git checkout --` rejected | auto-mode safety rule | `git stash push -- <paths>` instead |
+| the conversation is gone from Xcode's archive after a restart | Xcode dropped the session | the transcript survives as `<sessionId>.jsonl` in `ClaudeAgentConfig/projects/-Users-bruce-deen-Downloads-BuildTrio-Trio-dev-261010-0910-Trio/`; mine it with a `python3 -I` script over the `user` / `assistant` text blocks |
